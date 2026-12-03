@@ -43,24 +43,31 @@ docker compose ps
 
 ## Smoke-тест
 
+Запустите пункты 1–3:
+
 ```bash
-docker compose exec -T db psql -X -U app -d coworking < queries/01_smoke.sql
+docker compose exec -T db psql -X -P pager=off -v ON_ERROR_STOP=1 -U app -d coworking < queries/01_smoke.sql
 ```
 
-Сценарий проверяет чтение и запись, ошибку внешнего ключа `23503` и ошибку пересечения активных броней `23P01`. Смежная бронь того же компьютера успешно создаётся. После проверки тестовые данные откатываются.
+Пункт 2 добавляет в базу два компьютера и тестового клиента. Пункт 3 показывает эти записи. Повторный запуск оставляет одну запись на каждый код компьютера и email.
 
-Лог фактического запуска в PostgreSQL 16:
+Для пункта 4 откройте SQL-консоль GoLand для базы `coworking`, снимите комментарий с последней строки файла и выполните только этот запрос:
+
+```sql
+INSERT INTO booking (computer_id, user_id, starts_at, ends_at) VALUES (-1, -1, '2030-01-15 10:00+03', '2030-01-15 11:00+03');
+```
+
+Значения `-1` указывают на отсутствующие записи. Ожидается ошибка внешнего ключа `23503`, а бронь не сохраняется.
+
+Вывод пунктов 1–3 из PostgreSQL 16:
 
 ```text
-Pager usage is off.
                                                           version                                                           
 ----------------------------------------------------------------------------------------------------------------------------
  PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
 (1 row)
 
-BEGIN
 INSERT 0 2
-INSERT 0 1
 INSERT 0 1
     code    | hourly_rate 
 ------------+-------------
@@ -73,19 +80,15 @@ INSERT 0 1
  smoke@example.com | Alice
 (1 row)
 
-    code    |       email       | status 
-------------+-------------------+--------
- SMOKE-PC01 | smoke@example.com | active
-(1 row)
+```
 
-NOTICE:  Expected FK violation (23503): insert or update on table "booking" violates foreign key constraint "booking_computer_id_fkey"
-DO
-NOTICE:  Expected overlap violation (23P01): conflicting key value violates exclusion constraint "booking_no_overlap"
- booking_id | status 
-------------+--------
-          4 | active
-(1 row)
+Вывод отдельного негативного запроса:
 
-INSERT 0 1
-ROLLBACK
+```text
+ERROR:  23503: insert or update on table "booking" violates foreign key constraint "booking_computer_id_fkey"
+DETAIL:  Key (computer_id)=(-1) is not present in table "computer".
+SCHEMA NAME:  public
+TABLE NAME:  booking
+CONSTRAINT NAME:  booking_computer_id_fkey
+LOCATION:  ri_ReportViolation, ri_triggers.c:2663
 ```
