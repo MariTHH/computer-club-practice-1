@@ -31,64 +31,77 @@
 
 ## Запуск
 
-В терминале GoLand из корня проекта:
-
 ```bash
 cp .env.example .env
 docker compose up -d --wait
 docker compose ps
 ```
 
-В Adminer на `http://localhost:8080` выберите PostgreSQL, сервер `db`, пользователь и пароль `app`, база `coworking`. Если локальный порт занят, задайте другой `POSTGRES_PORT` в `.env`. Файл `init.sql` применяется при первом запуске с пустым томом.
-
 ## Smoke-тест
-
-Запустите пункты 1–3:
 
 ```bash
 docker compose exec -T db psql -X -P pager=off -v ON_ERROR_STOP=1 -U app -d coworking < queries/01_smoke.sql
 ```
 
-Пункт 2 добавляет в базу два компьютера и тестового клиента. Пункт 3 показывает эти записи. Повторный запуск оставляет одну запись на каждый код компьютера и email.
-
-Для пункта 4 откройте SQL-консоль GoLand для базы `coworking`, снимите комментарий с последней строки файла и выполните только этот запрос:
-
 ```sql
 INSERT INTO booking (computer_id, user_id, starts_at, ends_at) VALUES (-1, -1, '2030-01-15 10:00+03', '2030-01-15 11:00+03');
 ```
 
-Значения `-1` указывают на отсутствующие записи. Ожидается ошибка внешнего ключа `23503`, а бронь не сохраняется.
+Значения `-1` указывают на отсутствующие записи. Будет ошибка внешнего ключа `23503`, а бронь не сохраняется.
 
-Вывод пунктов 1–3 из PostgreSQL 16:
+Вывод PostgreSQL 16:
 
 ```text
-                                                          version                                                           
-----------------------------------------------------------------------------------------------------------------------------
- PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
-(1 row)
-
-INSERT 0 2
-INSERT 0 1
-    code    | hourly_rate 
-------------+-------------
- SMOKE-PC01 |         150
- SMOKE-PC02 |         250
-(2 rows)
-
-       email       | full_name 
--------------------+-----------
- smoke@example.com | Alice
-(1 row)
-
+ coworking.public> SELECT version()
+[2026-12-03 16:10:18] 1 row retrieved starting from 1 in 408 ms (execution: 9 ms, fetching: 399 ms)
+[2026-12-03 16:10:18] coworking.public> INSERT INTO computer (code, hourly_rate)
+                                        VALUES ('SMOKE-PC01', 150), ('SMOKE-PC02', 250)
+                                        ON CONFLICT (code) DO NOTHING
+[2026-12-03 16:10:18] completed in 8 ms
+[2026-12-03 16:10:18] coworking.public> INSERT INTO app_user (email, full_name)
+                                        VALUES ('smoke@example.com', 'Alice')
+                                        ON CONFLICT (email) DO NOTHING
+[2026-12-03 16:10:18] completed in 3 ms
+[2026-12-03 16:10:18] coworking.public> SELECT code, hourly_rate FROM computer
+                                        WHERE code IN ('SMOKE-PC01', 'SMOKE-PC02')
+                                        ORDER BY code
+[2026-12-03 16:10:18] 2 rows retrieved starting from 1 in 806 ms (execution: 9 ms, fetching: 797 ms)
+[2026-12-03 16:10:18] coworking.public> SELECT email, full_name FROM app_user
+                                        WHERE email = 'smoke@example.com'
+[2026-12-03 16:10:19] 1 row retrieved starting from 1 in 628 ms (execution: 4 ms, fetching: 624 ms)
 ```
 
 Вывод отдельного негативного запроса:
 
 ```text
-ERROR:  23503: insert or update on table "booking" violates foreign key constraint "booking_computer_id_fkey"
-DETAIL:  Key (computer_id)=(-1) is not present in table "computer".
-SCHEMA NAME:  public
-TABLE NAME:  booking
-CONSTRAINT NAME:  booking_computer_id_fkey
-LOCATION:  ri_ReportViolation, ri_triggers.c:2663
+[2026-12-03 16:09:35] coworking.public> INSERT INTO booking (computer_id, user_id, starts_at, ends_at) VALUES (-1, -1, '2030-01-15 10:00+03', '2030-01-15 11:00+03')
+[2026-12-03 16:09:35] [23503] ERROR: insert or update on table "booking" violates foreign key constraint "booking_computer_id_fkey"
+[2026-12-03 16:09:35] Подробности: Key (computer_id)=(-1) is not present in table "computer".
 ```
+
+## Практика 2. ER-диаграмма и ограничения
+
+[ER-диаграмма](docs/er.md) описывает пять сущностей. Связь между компьютерами и установленными играми (M:N) реализована через таблицу `computer_game`. Схема второй практики запускается отдельно от базы первой практики.
+
+### Запуск
+
+```bash
+docker compose exec -T db createdb -U app computer_club_p2
+docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U app -d computer_club_p2 < schema.sql
+docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U app -d computer_club_p2 < queries/02_constraints.sql
+```
+
+В [запросах проверки](queries/02_constraints.sql) сначала создаются корректные записи. Каждый негативный пример проверяет ожидаемый код ошибки и имя ограничения или колонки. Итоговый `ROLLBACK` убирает тестовые строки. В GoLand можно подключиться к базе `computer_club_p2`. Чтобы увидеть исходную ошибку SQL, выполните отдельно запрос между маркерами `$sql$` из выбранного теста. Для проверок, которые зависят от тестовых записей, сначала выполните блок положительных вставок в той же транзакции.
+
+### Ключи
+
+| Сущность | Выбор | Что произойдёт при изменении естественного ключа |
+| --- | --- | --- |
+| Пользователь | `user_id` — суррогатный PK, `email` — альтернативный ключ. Адрес может измениться при смене почты. | Обновится запись в уникальном индексе по `email`. PK и внешний ключ `booking.user_id` сохранят прежние значения. |
+| Компьютер | `computer_id` — суррогатный PK, `code` — альтернативный ключ. Код на инвентарной наклейке может измениться. | Обновится запись в уникальном индексе по `code`. Ссылки из `booking` и `computer_game` сохранятся, а индекс ограничения пересечений продолжит использовать прежний `computer_id`. |
+
+При использовании email или кода как FK переименование потребовало бы обновления зависимых записей, например через `ON UPDATE CASCADE`, и обслуживающих их индексов.
+
+### Результат проверки
+
+Схема применена в PostgreSQL 16. Скрипт подтвердил 41 ожидаемую ошибку и две проверки поведения `DEFAULT` и `ON DELETE CASCADE`. После выполнения в таблице `booking` осталось 0 тестовых строк.
