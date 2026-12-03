@@ -48,3 +48,44 @@ docker compose exec -T db psql -X -U app -d computer_club < queries/01_smoke.sql
 ```
 
 Сценарий проверяет чтение и запись, ошибку внешнего ключа `23503` и ошибку пересечения активных броней `23P01`. Смежная бронь того же компьютера успешно создаётся. После проверки тестовые данные откатываются.
+
+Лог фактического запуска в PostgreSQL 16:
+
+```text
+Pager usage is off.
+                                                          version                                                           
+----------------------------------------------------------------------------------------------------------------------------
+ PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+(1 row)
+
+BEGIN
+INSERT 0 2
+INSERT 0 1
+INSERT 0 1
+    code    | hourly_rate 
+------------+-------------
+ SMOKE-PC01 |         150
+ SMOKE-PC02 |         250
+(2 rows)
+
+       email       | full_name 
+-------------------+-----------
+ smoke@example.com | Alice
+(1 row)
+
+    code    |       email       | status 
+------------+-------------------+--------
+ SMOKE-PC01 | smoke@example.com | active
+(1 row)
+
+NOTICE:  Expected FK violation (23503): insert or update on table "booking" violates foreign key constraint "booking_computer_id_fkey"
+NOTICE:  Expected overlap violation (23P01): conflicting key value violates exclusion constraint "booking_no_overlap"
+DO
+ booking_id | status 
+------------+--------
+          4 | active
+(1 row)
+
+INSERT 0 1
+ROLLBACK
+```
