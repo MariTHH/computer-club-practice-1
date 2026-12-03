@@ -39,12 +39,12 @@ docker compose up -d --wait
 docker compose ps
 ```
 
-В Adminer на `http://localhost:8081` выберите PostgreSQL, сервер `db`, пользователь и пароль `app`, база `computer_club`. Если локальный порт занят, задайте другой `POSTGRES_PORT` или `ADMINER_PORT` в `.env`. Файл `init.sql` применяется при первом запуске с пустым томом.
+В Adminer на `http://localhost:8080` выберите PostgreSQL, сервер `db`, пользователь и пароль `app`, база `coworking`. Если локальный порт занят, задайте другой `POSTGRES_PORT` в `.env`. Файл `init.sql` применяется при первом запуске с пустым томом.
 
 ## Smoke-тест
 
 ```bash
-docker compose exec -T db psql -X -U app -d computer_club < queries/01_smoke.sql
+docker compose exec -T db psql -X -U app -d coworking < queries/01_smoke.sql
 ```
 
 Сценарий проверяет чтение и запись, ошибку внешнего ключа `23503` и ошибку пересечения активных броней `23P01`. Смежная бронь того же компьютера успешно создаётся. После проверки тестовые данные откатываются.
@@ -79,8 +79,8 @@ INSERT 0 1
 (1 row)
 
 NOTICE:  Expected FK violation (23503): insert or update on table "booking" violates foreign key constraint "booking_computer_id_fkey"
-NOTICE:  Expected overlap violation (23P01): conflicting key value violates exclusion constraint "booking_no_overlap"
 DO
+NOTICE:  Expected overlap violation (23P01): conflicting key value violates exclusion constraint "booking_no_overlap"
  booking_id | status 
 ------------+--------
           4 | active
